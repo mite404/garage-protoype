@@ -47,6 +47,10 @@ const probes: Record<string, string> = {
   "0032_connection-blockers": "select to_regclass('signal_desk.connection_blockers') as name",
   "0033_connection-blockers-access":
     "select to_regclass('signal_desk.connection_blockers_case') as name",
+  "0034_manufacturer-references":
+    "select to_regclass('signal_desk.manufacturer_references') as name",
+  "0035_manufacturer-references-access":
+    "select to_regclass('signal_desk.manufacturer_references_opportunity') as name",
 };
 const migrations = new URL("../../../../db/migrations/", import.meta.url);
 

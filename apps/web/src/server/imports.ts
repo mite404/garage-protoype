@@ -145,8 +145,8 @@ function realSourceId(cited: string, sources: FrozenSource[]) {
   return sources.find((s) => s.alias === cited)?.id ?? cited;
 }
 
-// Finds a verbatim excerpt that occurs exactly once on its page; anything else is ambiguous.
-function locate(page: string | undefined, excerpt: string) {
+/** Finds a verbatim excerpt that occurs exactly once on its page; anything else is ambiguous. */
+export function locate(page: string | undefined, excerpt: string) {
   const start = page?.indexOf(excerpt) ?? -1;
   if (start < 0 || page?.includes(excerpt, start + 1)) return null;
   return { start, end: start + excerpt.length };

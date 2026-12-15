@@ -5,6 +5,7 @@ import { addSource, reviewEvidence } from "@/server/evidence";
 import { parseInput } from "@/server/validation";
 import { queueImport, loadSavedEvidence } from "@/server/imports";
 import { boundedBody, sourceUpload } from "@/server/evidence-http";
+import { addReference, approveReference } from "@/server/references";
 import { z } from "zod";
 
 /** Performs bounded source, import and review operations for an explicitly linked opportunity. */
@@ -15,7 +16,7 @@ export async function POST(
   try {
     const actor = await requireHttpActor(request, true);
     const { id, action } = await params;
-    if (action === "reviews") requireSession(actor);
+    if (["reviews", "references", "reference-approvals"].includes(action)) requireSession(actor);
     await requireWrite(actor);
     if (action === "imports") await requireSpending(actor);
     const opportunityId = parseInput(
@@ -45,6 +46,9 @@ export async function POST(
       const key = parseInput(z.string().min(1).max(150), request.headers.get("Idempotency-Key"));
       return success(await queueImport(actor, opportunityId, { ...input, model, key }));
     }
+    if (action === "references") return success(await addReference(actor, opportunityId, body));
+    if (action === "reference-approvals")
+      return success(await approveReference(actor, opportunityId, body));
     if (action === "reviews") {
       const match = request.headers.get("If-Match");
       if (!match || !/^"\d+"$/.test(match))

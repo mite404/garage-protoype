@@ -387,7 +387,13 @@ function factsFor(claims: Claim[], reviews: Decision[], pending: boolean): Fact[
   });
 }
 
-async function packet(db: PoolClient, actor: Actor, opportunityId: string, vehicleId: string) {
+/** Reads source-filtered claims, reviews and facts. Call only inside the evidence transaction. */
+export async function packet(
+  db: PoolClient,
+  actor: Actor,
+  opportunityId: string,
+  vehicleId: string,
+) {
   const store = orm(db);
   const processed = store
     .select({ id: importSources.source_id })

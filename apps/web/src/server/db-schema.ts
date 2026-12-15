@@ -19,6 +19,7 @@ import type {
   StreamActivity,
 } from "@signal-desk/contracts/assistance-schema";
 import type { suggestPhotoRequest } from "@signal-desk/contracts/photo-schema";
+import type { Reference } from "@signal-desk/contracts/reference-schema";
 
 const privateSchema = pgSchema("signal_desk");
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
@@ -301,6 +302,25 @@ export const sources = privateSchema.table("sources", {
   permission: text("permission").notNull().default("permissioned"),
   provenance: text("provenance").notNull().default("Legacy source; permission needs confirmation"),
   blocker_id: text("blocker_id"),
+  created_at: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Manufacturer spec sheets. Kept apart from `sources` so a reference never becomes evidence. */
+export const manufacturerReferences = privateSchema.table("manufacturer_references", {
+  id: text("id").primaryKey(),
+  opportunity_id: text("opportunity_id").notNull(),
+  owner_id: uuid("owner_id").notNull(),
+  name: text("name").notNull(),
+  pages: jsonb("pages").$type<string[]>().notNull(),
+  permission: text("permission").notNull(),
+  provenance: text("provenance").notNull(),
+  specs: jsonb("specs").$type<Reference["specs"]>().notNull(),
+  make: text("make"),
+  model: text("model"),
+  year: integer("year"),
+  build: text("build"),
+  approved_by: uuid("approved_by"),
+  approved_at: timestamp("approved_at", { withTimezone: true }),
   created_at: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
