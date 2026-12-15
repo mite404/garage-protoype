@@ -76,12 +76,15 @@ export function orm(client?: PoolClient) {
   return drizzle(database(client), { schema });
 }
 
-/** Begins a transaction that waits at most five seconds for locks, then takes the given
- * serialization lock before any access check reads state.
+/** Begins a transaction that waits at most five seconds for locks and is ended by the server if
+ * its caller goes idle for 30 seconds, then takes the given serialization lock before any access
+ * check reads state.
  */
 export async function beginLocked(client: PoolClient, lock: SQL) {
   await orm(client).execute(sql`begin`);
-  await orm(client).execute(sql`set local lock_timeout='5s'`);
+  await orm(client).execute(
+    sql`select set_config('lock_timeout','5s',true), set_config('idle_in_transaction_session_timeout','30s',true)`,
+  );
   await orm(client).execute(lock);
 }
 
