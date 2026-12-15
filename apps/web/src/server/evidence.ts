@@ -688,9 +688,30 @@ export async function refreshEvidenceProjection(
         eq(claimTable.field, evidenceBlockers.field),
       ),
     );
+  // An inquiry is answered once its field has a published fact, as assistance reads report it.
+  const answered = and(
+    sql`${evidenceBlockers.blocker_key} like 'inquiry:%'`,
+    exists(
+      orm(db)
+        .select({ field: publicFacts.field })
+        .from(publicFacts)
+        .innerJoin(vehicles, eq(vehicles.id, publicFacts.vehicle_id))
+        .where(
+          and(
+            eq(publicFacts.vehicle_id, vehicleId),
+            eq(publicFacts.field, evidenceBlockers.field),
+            eq(publicFacts.shareable, true),
+            isNotNull(publicFacts.approved_at),
+            isNotNull(vehicles.published_at),
+          ),
+        ),
+    ),
+  );
   await orm(db)
     .update(evidenceBlockers)
-    .set({ state: sql`case when ${exists(resolved)} then 'resolved' else 'needs_review' end` })
+    .set({
+      state: sql`case when ${or(exists(resolved), answered)} then 'resolved' else 'needs_review' end`,
+    })
     .where(
       and(
         isNotNull(evidenceBlockers.field),

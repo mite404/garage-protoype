@@ -142,42 +142,12 @@ async function answerState(
   return { kind: count > 1 ? ("conflict" as const) : ("missing_evidence" as const) };
 }
 
-async function ensureBlocker(
-  db: PoolClient,
-  opportunityId: string,
-  inquiryId: string,
-  question: string,
-  field: string | null,
-  nextAction: string,
-) {
-  const owner = await assignee(db, opportunityId);
-  await orm(db)
-    .insert(evidenceBlockers)
-    .values({
-      id: randomUUID(),
-      opportunity_id: opportunityId,
-      blocker_key: `inquiry:${inquiryId}`,
-      question,
-      field,
-      assignee_id: owner,
-      next_action: nextAction,
-    })
-    .onConflictDoNothing({
-      target: [evidenceBlockers.opportunity_id, evidenceBlockers.blocker_key],
-    });
-  return blockerRow.parse(
-    (
-      await orm(db)
-        .select(blockerProjection)
-        .from(evidenceBlockers)
-        .where(
-          and(
-            eq(evidenceBlockers.opportunity_id, opportunityId),
-            eq(evidenceBlockers.blocker_key, `inquiry:${inquiryId}`),
-          ),
-        )
-    )[0],
-  );
+function blockerAction(kind: z.infer<typeof inquiryInput>["kind"], field: string | null) {
+  if (kind === "offer")
+    return "Specialist to review stated terms with seller. No offer is accepted.";
+  return field
+    ? "Request and review shareable evidence before preparing a buyer reply."
+    : "Clarify the buyer's intent with the assigned specialist.";
 }
 
 // Current proposed deal terms, the reference an incoming offer is read against.
@@ -187,6 +157,19 @@ async function dealTermsAmount(db: PoolClient, opportunityId: string) {
     .from(opportunityDealTerms)
     .where(eq(opportunityDealTerms.opportunityId, opportunityId));
   return terms?.amountCents ?? null;
+}
+
+async function inquiryBlocker(db: PoolClient, opportunityId: string, inquiryId: string) {
+  const [row] = await orm(db)
+    .select(blockerProjection)
+    .from(evidenceBlockers)
+    .where(
+      and(
+        eq(evidenceBlockers.opportunity_id, opportunityId),
+        eq(evidenceBlockers.blocker_key, `inquiry:${inquiryId}`),
+      ),
+    );
+  return blockerRow.parse(row); // → { id, question, assigneeId, nextAction }
 }
 
 async function readInquiry(db: PoolClient, opportunityId: string, vehicleId: string, id: string) {
@@ -216,27 +199,8 @@ async function readInquiry(db: PoolClient, opportunityId: string, vehicleId: str
     .where(eq(inquirySuggestions.inquiry_id, id));
   const suggestion = routingSuggestion.optional().parse(savedSuggestion[0]?.suggestion);
   const state = await answerState(db, vehicleId, routing.field);
-  const nextAction =
-    inquiry.input.kind === "offer"
-      ? "Specialist to review stated terms with seller. No offer is accepted."
-      : routing.field
-        ? "Request and review shareable evidence before preparing a buyer reply."
-        : "Clarify the buyer's intent with the assigned specialist.";
-  const blocker = await ensureBlocker(
-    db,
-    opportunityId,
-    id,
-    inquiry.input.text,
-    routing.field,
-    nextAction,
-  );
-  await orm(db)
-    .update(evidenceBlockers)
-    .set({
-      state:
-        state.kind === "supported" && inquiry.input.kind !== "offer" ? "resolved" : "needs_review",
-    })
-    .where(eq(evidenceBlockers.id, blocker.id));
+  // Reads never write: inquiry and evidence writes keep this blocker and its state current.
+  const blocker = await inquiryBlocker(db, opportunityId, id);
   let card: InlineCard;
   if (inquiry.input.kind === "offer") {
     card = {
@@ -315,6 +279,7 @@ async function insertInquiry(
         ? routeQuestion(input.text)
         : null;
   const state = await answerState(db, vehicleId, field);
+  const kind = input.kind === "offer" ? "conditional_offer" : state.kind;
   await orm(db)
     .insert(inquiryTable)
     .values({ id, opportunity_id: opportunityId, actor_id: actor.userId, request_key: key, input });
@@ -325,7 +290,7 @@ async function insertInquiry(
       id: randomUUID(),
       inquiry_id: id,
       actor_id: actor.userId,
-      kind: input.kind === "offer" ? "conditional_offer" : state.kind,
+      kind,
       field,
       revision: 0,
       basis:
@@ -334,6 +299,18 @@ async function insertInquiry(
           : field
             ? "Exact single-field request; answer checked against current approved public evidence."
             : "Intent is outside the bounded question catalog. Human interpretation required.",
+    });
+  await orm(db)
+    .insert(evidenceBlockers)
+    .values({
+      id: randomUUID(),
+      opportunity_id: opportunityId,
+      blocker_key: `inquiry:${id}`,
+      question: input.text,
+      field,
+      assignee_id: await assignee(db, opportunityId),
+      next_action: blockerAction(input.kind, field),
+      state: kind === "supported" ? "resolved" : "needs_review",
     });
   return id;
 }
@@ -540,10 +517,13 @@ async function appendRouting(
       basis: input.reason,
       revision: input.revision + 1,
     });
-  await ensureBlocker(db, opportunityId, id, inquiry.input.text, input.field, input.nextAction);
   await orm(db)
     .update(evidenceBlockers)
-    .set({ field: input.field, next_action: input.nextAction })
+    .set({
+      field: input.field,
+      next_action: input.nextAction,
+      state: state.kind === "supported" ? "resolved" : "needs_review",
+    })
     .where(
       and(
         eq(evidenceBlockers.opportunity_id, opportunityId),
@@ -620,19 +600,7 @@ async function inquiryDraft(
   input: Exclude<z.infer<typeof draftCommand>, { kind: "photo_request" }>,
 ) {
   const inquiry = await readInquiry(db, opportunityId, vehicleId, input.inquiryId);
-  const blocker = blockerRow.parse(
-    (
-      await orm(db)
-        .select(blockerProjection)
-        .from(evidenceBlockers)
-        .where(
-          and(
-            eq(evidenceBlockers.opportunity_id, opportunityId),
-            eq(evidenceBlockers.blocker_key, `inquiry:${inquiry.id}`),
-          ),
-        )
-    )[0],
-  );
+  const blocker = await inquiryBlocker(db, opportunityId, inquiry.id);
   if (input.kind === "seller_request")
     return {
       blockerId: blocker.id,

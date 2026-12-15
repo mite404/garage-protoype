@@ -279,6 +279,23 @@ test(
           );
         },
       );
+      await t.test("reads write no blockers; a review resolves answered inquiries", async () => {
+        const blockers = async () =>
+          (
+            await db.query(
+              "select blocker_key, state, xmin::text from signal_desk.evidence_blockers where opportunity_id='assist-deal' order by id",
+            )
+          ).rows;
+        const before = await blockers();
+        await getAssistance(actor, "assist-deal");
+        await getAssistance(buyerActor, "assist-deal");
+        assert.deepEqual(await blockers(), before);
+        // Corrected to pumpTest before the review published it, so the review resolves it.
+        assert.equal(
+          before.find((b) => b.blocker_key === `inquiry:${ambiguous.id}`)?.state,
+          "resolved",
+        );
+      });
       await t.test(
         "two malformed calls retire only their tool and retries cannot reset counts",
         async () => {
