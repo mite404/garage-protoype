@@ -85,6 +85,9 @@ implemented functionality, and proposed entries remain open for review.
   and make the buyer-need and seller connection, staged from investigating through ready for buyer
   review and introduced to sale closed, the specialist's primary record, because connecting a buyer
   with a seller toward a sale deserves more effort than sourcing more candidates.
+- ADR-040: Store manufacturer spec sheets in their own table, compare them in code only after a
+  specialist approves the exact build, and show a disagreement as a specialist question, because a
+  manual describes the model, not this vehicle, and must never become evidence or reach a buyer.
 
 ## Proposed
 

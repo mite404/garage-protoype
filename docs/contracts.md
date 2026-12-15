@@ -298,6 +298,29 @@ implemented.
 Hosted PostgreSQL grants/locking and live Supabase verification remain unverified. Provider-specific
 tokenizer, framing, pricing bounds, and live extraction quality also remain unverified.
 
+## Implemented ETH-82 manufacturer reference check
+
+`manufacturer_references` holds specialist-supplied spec sheets apart from `sources`, so a
+reference is never a claim, a public fact or model input. `src/server/references.ts` exports:
+
+- `addReference(actor, opportunityId, input)` stores `name`, `text` (pages split by form feed),
+  `permission`, `provenance` and up to 20 `specs`. Each spec has `field`, `value`, `unit`, `page`
+  and a verbatim `excerpt` that must occur exactly once on that page. New references are
+  unapproved.
+- `approveReference(actor, opportunityId, {referenceId, make, model, year, build})` approves a
+  reference once, for the exact build it describes.
+- `getReferenceChecks(actor, opportunityId)` lists references and, for each approved one, the
+  fields where a reviewed, visible claim disagrees in the same unit. Year and model must match
+  the reviewed vehicle, and make must match its chassis or body builder; otherwise the check is
+  `unmatched` and compares nothing. A conflict is a question with both citations; it never
+  decides which side is right. Values in different units are not converted or compared.
+
+`POST /api/v1/desk/vehicles/:id/references?opportunityId=...` and
+`POST /api/v1/desk/vehicles/:id/reference-approvals?opportunityId=...` accept those JSON inputs from
+a signed-in specialist session. The evidence workbench and municipality workspace show the
+conflicts under the label "Manufacturer reference · not evidence about this vehicle". Buyers and
+public reads never query references. Intake is API-only; there is no upload form yet.
+
 ## Implemented ETH-76 photo boundary
 
 Photos extend the existing sources, import jobs, review transaction, and opportunity blockers.

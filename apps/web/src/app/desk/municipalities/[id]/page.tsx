@@ -7,6 +7,8 @@ import { getOrganizationGrowth } from "@/server/growth-views";
 import { GrowthSummary } from "../../growth-profile";
 import { AppError } from "@/server/errors";
 import ChatAdapter from "../../chat-adapter";
+import { getReferenceChecks } from "@/server/references";
+import { referenceLabel, type ReferenceCheck } from "@signal-desk/contracts/reference-schema";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +17,7 @@ export default async function MunicipalityPage({ params }: { params: Promise<{ i
   let workspace;
   let streams;
   let growth;
+  const conflicts: { id: string; title: string; checks: ReferenceCheck[] }[] = [];
   try {
     const actor = await requireActor();
     workspace = await getMunicipalityWorkspace(actor, (await params).id);
@@ -23,6 +26,12 @@ export default async function MunicipalityPage({ params }: { params: Promise<{ i
       actor.role === "specialist"
         ? await getOrganizationGrowth(actor, workspace.organization.id)
         : null;
+    for (const deal of workspace.acquisitions)
+      conflicts.push({
+        id: deal.id,
+        title: deal.title,
+        checks: (await getReferenceChecks(actor, deal.id)).checks,
+      });
   } catch (error) {
     if (!(error instanceof AppError)) throw error;
     return (
@@ -36,10 +45,30 @@ export default async function MunicipalityPage({ params }: { params: Promise<{ i
     );
   }
   const { organization, acquisitions } = workspace;
+  const flagged = conflicts.flatMap(({ id, title, checks }) =>
+    checks.flatMap((check) => check.conflicts.map((conflict) => ({ id, title, conflict }))),
+  ); // per-deal checks → flat conflict rows
+  const enrichment = (
+    <>
+      {growth && <GrowthSummary profile={growth} />}
+      {flagged.length > 0 && (
+        <section aria-labelledby="reference-conflicts">
+          <h2 id="reference-conflicts">Manufacturer reference conflicts</h2>
+          <p className="mt-1 text-xs text-muted-foreground">{referenceLabel}</p>
+          {flagged.map(({ id, title, conflict }) => (
+            <p key={`${id}-${conflict.field}`} className="mt-3 text-sm">
+              <Link href={`/desk/opportunities/${encodeURIComponent(id)}`}>{title}</Link>:{" "}
+              {conflict.question}
+            </p>
+          ))}
+        </section>
+      )}
+    </>
+  );
   return (
     <MunicipalityWorkspace
       workspace={workspace}
-      enrichment={growth ? <GrowthSummary profile={growth} /> : undefined}
+      enrichment={growth || flagged.length ? enrichment : undefined}
       chat={
         <ChatAdapter
           subjectId={acquisitions[0].id}

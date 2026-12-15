@@ -7,6 +7,8 @@ import { z } from "zod";
 import type { Workbench } from "@/server/evidence";
 import { classificationKind, fieldLabels } from "@signal-desk/contracts/evidence-schema";
 import PhotoReview from "./photos";
+import ReferencePanel from "./references";
+import type { ReferenceChecks } from "@/server/references";
 
 const labels = {
   unknown: "Unknown",
@@ -761,9 +763,11 @@ function classifyCommand(form: FormData, sourceId: string) {
 /** Finite developer-authored review UI. All mutations return to authorized server operations. */
 export default function EvidenceWorkbench({
   view,
+  references,
   conversation,
 }: {
   view: Workbench;
+  references: ReferenceChecks;
   conversation: ReactNode;
 }) {
   const router = useRouter();
@@ -870,6 +874,11 @@ export default function EvidenceWorkbench({
         </div>
         <aside className="min-w-0 space-y-5" aria-label="Buyer context and processing">
           <BuyerBlockers blockers={view.blockers} nextAction={view.nextAction} />
+          <ReferencePanel
+            view={references}
+            pending={pending}
+            approve={(command) => void mutate(`${base}/reference-approvals${query}`, command)}
+          />
           <ImportActivity
             view={view}
             pending={pending}
